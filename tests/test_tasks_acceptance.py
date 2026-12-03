@@ -130,7 +130,7 @@ def test_title_is_trimmed(client: TestClient) -> None:  # AC-001.6
 
 
 def test_restart_starts_with_empty_list(client: TestClient) -> None:  # AC-001.7
-    import importlib
+    import importlib  # noqa: I001
 
     from taskboard33_api.tasks import store as store_module
 
