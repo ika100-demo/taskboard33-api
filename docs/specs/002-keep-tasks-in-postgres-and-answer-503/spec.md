@@ -1,7 +1,7 @@
 ---
 spec_id: 002-keep-tasks-in-postgres-and-answer-503
 title: Keep tasks in Postgres and answer 503 while the database is unreachable
-status: approved
+status: building
 priority: P1
 shape: service-python
 parent: ika100-demo/taskboard33-gitops:001-persistent-tasks-in-postgres-and-a-task
@@ -174,3 +174,4 @@ devbox service). Smoke: POST stays dev-only (writes); GET /tasks 200 is the read
 
 - 2026-12-03 created from the system plan, with its criteria (spec 147)
 - 2026-12-03 approved
+- 2026-12-03 building
