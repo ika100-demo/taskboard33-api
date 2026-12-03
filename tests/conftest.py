@@ -96,6 +96,7 @@ class TcpProxy:
         self.port: int = probe.getsockname()[1]
         probe.close()
         self._listener: socket.socket | None = None
+        self._thread: threading.Thread | None = None
         self._conns: list[socket.socket] = []
         self._lock = threading.Lock()
         self._mode = "on"
@@ -116,8 +117,15 @@ class TcpProxy:
             listener, self._listener = self._listener, None
             conns, self._conns = self._conns, []
         if listener is not None:
+            # on Linux close() alone does not wake a thread blocked in accept(), and the port
+            # stays in LISTEN until it returns: shutdown() first wakes it (ENOTCONN on macOS)
+            with contextlib.suppress(OSError):
+                listener.shutdown(socket.SHUT_RDWR)
             with contextlib.suppress(OSError):
                 listener.close()
+            thread, self._thread = self._thread, None
+            if thread is not None:
+                thread.join(timeout=2)
         for conn in conns:
             with contextlib.suppress(OSError):
                 conn.shutdown(socket.SHUT_RDWR)
@@ -131,7 +139,9 @@ class TcpProxy:
         listener.listen(64)
         with self._lock:
             self._listener = listener
-        threading.Thread(target=self._accept, args=(listener,), daemon=True).start()
+        thread = threading.Thread(target=self._accept, args=(listener,), daemon=True)
+        self._thread = thread
+        thread.start()
 
     def _accept(self, listener: socket.socket) -> None:
         while True:
