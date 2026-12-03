@@ -17,6 +17,7 @@ tasks:
     covers: [AC-001.1, AC-001.2, AC-001.3, AC-001.4, AC-001.5, AC-001.6, AC-001.7]
     parallel_safe: false
     depends_on: [t1]
+    done: true
 human_steps:
   - Keep the taskboard33-api entry in ika100-demo/taskboard33-gitops system.yaml at one replica while spec 001 holds; tasks are kept per process, so more replicas would show different lists.
 ---
