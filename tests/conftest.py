@@ -30,6 +30,9 @@ def _postgres_url() -> Iterator[str]:
     if url:
         yield url
         return
+    # session fixtures are set up before function ones: import the production module first, so
+    # that until it exists the failure is the missing behaviour, not a missing dev dependency
+    import taskboard33_api.db  # noqa: F401
     from testcontainers.postgres import PostgresContainer
 
     with PostgresContainer("postgres:16-alpine", driver=None) as container:
