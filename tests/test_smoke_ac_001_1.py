@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import httpx
 import pytest
@@ -21,5 +21,5 @@ def test_smoke_create_task(smoke_base_url: str) -> None:  # AC-001.1
     assert isinstance(body["id"], str) and body["id"]
     assert body["title"] == title
     assert body["due_date"] == "2026-12-24"
-    created = datetime.fromisoformat(body["created_at"].replace("Z", "+00:00"))
-    assert created.utcoffset() == timedelta(0)
+    assert body["created_at"].endswith("Z")
+    datetime.fromisoformat(body["created_at"].removesuffix("Z") + "+00:00")

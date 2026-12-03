@@ -26,8 +26,8 @@ def test_create_task_returns_201_with_contract_shape(client: TestClient) -> None
     assert isinstance(body["id"], str) and body["id"]
     assert body["title"] == "Buy milk"
     assert body["due_date"] == "2026-12-24"
-    created = datetime.fromisoformat(body["created_at"].replace("Z", "+00:00"))
-    assert created.utcoffset() == timedelta(0)
+    assert body["created_at"].endswith("Z")
+    created = datetime.fromisoformat(body["created_at"].removesuffix("Z") + "+00:00")
     assert abs(datetime.now(UTC) - created) < timedelta(minutes=5)
 
 
@@ -130,15 +130,20 @@ def test_title_is_trimmed(client: TestClient) -> None:  # AC-001.6
 
 
 def test_restart_starts_with_empty_list(client: TestClient) -> None:  # AC-001.7
-    from taskboard33_api.tasks.store import TaskStore, get_task_store
+    import importlib
+
+    from taskboard33_api.tasks import store as store_module
 
     from taskboard33_api.main import app
 
-    assert client.post("/tasks", json={"title": "before restart"}).status_code == 201
-    assert len(client.get("/tasks").json()) == 1
+    app.dependency_overrides.clear()  # use the real, process-wide store
+    try:
+        assert client.post("/tasks", json={"title": "before restart"}).status_code == 201
+        assert len(client.get("/tasks").json()) == 1
 
-    restarted = TaskStore()  # a new process starts with a new, empty store
-    app.dependency_overrides[get_task_store] = lambda: restarted
-    response = client.get("/tasks")
-    assert response.status_code == 200
-    assert response.json() == []
+        importlib.reload(store_module)  # a restart: the module-level store is created anew
+        response = client.get("/tasks")
+        assert response.status_code == 200
+        assert response.json() == []
+    finally:
+        importlib.reload(store_module)  # leave a fresh, empty real store behind
