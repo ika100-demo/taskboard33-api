@@ -5,6 +5,7 @@ from datetime import date, datetime
 from typing import Any
 
 from pydantic import BaseModel, StrictStr, field_validator
+from pydantic_core import PydanticCustomError
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _TITLE_MAX = 200
@@ -20,8 +21,10 @@ class TaskCreate(BaseModel):
     @classmethod
     def _strip_and_check_title(cls, value: str) -> str:
         stripped = value.strip()
-        if not 1 <= len(stripped) <= _TITLE_MAX:
-            raise ValueError(f"title must be 1 to {_TITLE_MAX} characters after trimming")
+        if not stripped:
+            raise PydanticCustomError("title-min", "title must not be empty after trimming")
+        if len(stripped) > _TITLE_MAX:
+            raise PydanticCustomError("title-max", "title must be at most 200 characters")
         return stripped
 
     @field_validator("due_date", mode="before")
@@ -34,7 +37,7 @@ class TaskCreate(BaseModel):
                 return date.fromisoformat(value)
             except ValueError:
                 pass
-        raise ValueError("due_date must be a real calendar date in YYYY-MM-DD form or null")
+        raise PydanticCustomError("due-date-format", "due_date must be a YYYY-MM-DD date or null")
 
 
 class Task(BaseModel):

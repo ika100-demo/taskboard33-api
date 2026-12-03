@@ -9,6 +9,12 @@ Configuration is read exclusively from environment variables. Defaults below are
 | `PORT` | `8080` | HTTP port the service listens on. |
 | `LOG_LEVEL` | `INFO` | Logging level. One of `DEBUG`, `INFO`, `WARNING`, `ERROR`. |
 
+## Database
+
+| Variable | Default | Description |
+|---|---|---|
+| `DATABASE_URL` | _(unset)_ | Postgres connection URL (`postgresql://user:pass@host:5432/db`; a `postgresql+<driver>://` prefix is normalized). Required in deployments; provided by the system's `postgres` resource. When unset, libpq falls back to the standard `PG*` variables (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`). | <!-- pragma: allowlist secret -->
+
 ## Observability
 
 | Variable | Default | Description |

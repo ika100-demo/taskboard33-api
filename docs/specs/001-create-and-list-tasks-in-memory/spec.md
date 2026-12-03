@@ -26,7 +26,7 @@ As a taskboard user, I want to see all tasks I created, so that I know what is s
 - **AC-001.4** Given the service is running, when a client sends `POST /tasks` whose `title` is missing, not a string, empty, only whitespace, or longer than 200 characters after trimming leading and trailing whitespace, then the response is `422` with a JSON body naming the `title` field, and a following `GET /tasks` does not contain a new task.
 - **AC-001.5** Given the service is running, when a client sends `POST /tasks` whose `due_date` is not a calendar date in the form `YYYY-MM-DD` (for example `"24.12.2026"`, `"2026-02-30"` or `"2026-12-24T10:00:00"`), then the response is `422` with a JSON body naming the `due_date` field, and no task is created.
 - **AC-001.6** Given a title with leading or trailing whitespace such as `"  Buy milk  "`, when the task is created, then the returned and listed `title` is `"Buy milk"`.
-- **AC-001.7** Given tasks were created, when the service process is restarted, then `GET /tasks` returns `[]`, because tasks live only in the memory of the running process.
+- ~~**AC-001.7**~~ superseded by AC-002.2 on 2026-12-03: Given tasks were created, when the service process is restarted, then `GET /tasks` returns `[]`, because tasks live only in the memory of the running process.
 
 ## Non-goals
 
@@ -67,3 +67,4 @@ As a taskboard user, I want to see all tasks I created, so that I know what is s
 - 2026-12-03 approved
 - 2026-12-03 building
 - 2026-12-03 done
+- 2026-12-03 AC-001.7 superseded by AC-002.2

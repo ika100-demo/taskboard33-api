@@ -3,23 +3,54 @@
 from __future__ import annotations
 
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fastapi import FastAPI
-from fastapi.responses import Response
+import structlog
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel
 
 from . import __version__, tasks
+from .db import Database, DatabaseUnavailable, get_database
 from .logging_config import configure_logging
 from .metrics import MetricsMiddleware
+from .tasks.errors import validation_exception_handler
 from .tracing import configure_tracing, tracing_enabled
 
 configure_logging(level=os.environ.get("LOG_LEVEL", "INFO"))
 if tracing_enabled():
     configure_tracing()
 
-app = FastAPI(title="taskboard33-api", version=__version__)
+logger = structlog.get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Create the schema at startup; an unreachable database is retried on first use."""
+    try:
+        await get_database().ensure_schema()
+    except DatabaseUnavailable:
+        logger.warning("schema_init_deferred")
+    yield
+
+
+app = FastAPI(title="taskboard33-api", version=__version__, lifespan=lifespan)
+app.add_exception_handler(RequestValidationError, validation_exception_handler)  # type: ignore[arg-type]
+
+
+async def database_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Answer 503 when the database cannot be reached in time."""
+    return JSONResponse(
+        status_code=503, content={"detail": "The database is unavailable. Try again later."}
+    )
+
+
+app.add_exception_handler(DatabaseUnavailable, database_unavailable_handler)
 app.add_middleware(MetricsMiddleware)
 if tracing_enabled():
     FastAPIInstrumentor.instrument_app(app)
@@ -37,9 +68,11 @@ def health() -> HealthResponse:
 
 
 @app.get("/ready", response_model=HealthResponse)
-def ready() -> HealthResponse:
-    """Readiness probe — returns 200 when the service is ready to accept traffic."""
-    return HealthResponse(status="ready")
+async def ready(db: Annotated[Database, Depends(get_database)]) -> Response:
+    """Readiness probe — 200 when the database answers, 503 otherwise."""
+    if await db.ping():
+        return JSONResponse(status_code=200, content={"status": "ready"})
+    return JSONResponse(status_code=503, content={"status": "unavailable"})
 
 
 @app.get("/ping")

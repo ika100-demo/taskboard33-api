@@ -1,4 +1,4 @@
-"""Tasks: models and the in-memory task store."""
+"""Tasks: models, the Postgres-backed task store and the routes."""
 
 from taskboard33_api.tasks.router import router
 

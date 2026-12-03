@@ -8,9 +8,6 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-# every test runs against a fresh, isolated TaskStore (design.md test hook)
-pytestmark = pytest.mark.usefixtures("task_store")
-
 FIELDS = {"id", "title", "due_date", "created_at"}
 
 
@@ -127,23 +124,3 @@ def test_title_is_trimmed(client: TestClient) -> None:  # AC-001.6
     assert response.status_code == 201
     assert response.json()["title"] == "Buy milk"
     assert [t["title"] for t in client.get("/tasks").json()] == ["Buy milk"]
-
-
-def test_restart_starts_with_empty_list(client: TestClient) -> None:  # AC-001.7
-    import importlib  # noqa: I001
-
-    from taskboard33_api.tasks import store as store_module
-
-    from taskboard33_api.main import app
-
-    app.dependency_overrides.clear()  # use the real, process-wide store
-    try:
-        assert client.post("/tasks", json={"title": "before restart"}).status_code == 201
-        assert len(client.get("/tasks").json()) == 1
-
-        importlib.reload(store_module)  # a restart: the module-level store is created anew
-        response = client.get("/tasks")
-        assert response.status_code == 200
-        assert response.json() == []
-    finally:
-        importlib.reload(store_module)  # leave a fresh, empty real store behind

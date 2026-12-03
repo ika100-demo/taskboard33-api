@@ -1,14 +1,19 @@
-"""Unit tests for the task models and the in-memory store (domain layer of spec 001)."""
+"""Unit tests for the task models and the Postgres-backed store (domain layer)."""
 
-from datetime import UTC, date
+import asyncio
+import socket
+import time
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
 import pytest
+from conftest import run_sql
 from pydantic import ValidationError
 
+from taskboard33_api.db import Database, DatabaseUnavailable
 from taskboard33_api.tasks.models import TaskCreate
-from taskboard33_api.tasks.store import TaskStore, get_task_store
+from taskboard33_api.tasks.store import TaskStore
 
 
 def _error_locs(exc: ValidationError) -> list[tuple[str | int, ...]]:
@@ -84,48 +89,90 @@ def test_extra_fields_ignored() -> None:
     assert not hasattr(created, "id")
 
 
-def test_fresh_store_is_empty() -> None:
-    assert TaskStore().list() == []
+@pytest.mark.parametrize(
+    ("data", "rule"),
+    [
+        ({"title": "   "}, "title-min"),
+        ({"title": "x" * 201}, "title-max"),
+        ({"title": "t", "due_date": "2026-02-30"}, "due-date-format"),
+    ],
+)
+def test_custom_error_types_carry_the_rule(data: dict[str, Any], rule: str) -> None:
+    with pytest.raises(ValidationError) as info:
+        TaskCreate.model_validate(data)
+    assert [e["type"] for e in info.value.errors()] == [rule]
 
 
-def test_add_returns_task_with_generated_fields() -> None:
-    task = TaskStore().add(TaskCreate(title="Buy milk", due_date="2026-12-24"))  # type: ignore[arg-type]
+def _closed_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+async def test_empty_store_lists_nothing(database_url: str) -> None:
+    assert await TaskStore(Database(database_url)).list() == []
+
+
+async def test_add_returns_task_with_generated_fields(database_url: str) -> None:
+    store = TaskStore(Database(database_url))
+    task = await store.add(TaskCreate(title="Buy milk", due_date="2026-12-24"))  # type: ignore[arg-type]
     assert UUID(task.id).version == 4
-    assert str(UUID(task.id)) == task.id
     assert task.title == "Buy milk"
     assert task.due_date == date(2026, 12, 24)
-    assert task.created_at.tzinfo is not None
     assert task.created_at.utcoffset() == UTC.utcoffset(None)
 
 
-def test_created_at_serialized_with_z_and_due_date_iso() -> None:
-    store = TaskStore()
-    dumped = store.add(TaskCreate(title="t", due_date="2026-12-24")).model_dump(mode="json")  # type: ignore[arg-type]
+async def test_round_trip_keeps_id_and_created_at_with_z(database_url: str) -> None:
+    store = TaskStore(Database(database_url))
+    added = await store.add(TaskCreate(title="t", due_date="2026-12-24"))  # type: ignore[arg-type]
+    (listed,) = await store.list()
+    assert listed == added
+    dumped = listed.model_dump(mode="json")
+    assert dumped["id"] == added.id
     assert dumped["created_at"].endswith("Z")
     assert dumped["due_date"] == "2026-12-24"
-    assert store.add(TaskCreate(title="u")).model_dump(mode="json")["due_date"] is None
+    other = await store.add(TaskCreate(title="u"))
+    assert other.model_dump(mode="json")["due_date"] is None
 
 
-def test_list_keeps_creation_order() -> None:
-    store = TaskStore()
-    added = [store.add(TaskCreate(title=f"task {i}")) for i in range(3)]
-    assert [t.id for t in store.list()] == [t.id for t in added]
-    assert [t.title for t in store.list()] == ["task 0", "task 1", "task 2"]
+async def test_list_orders_by_created_at_then_id(database_url: str) -> None:
+    ts = datetime(2026, 1, 1, tzinfo=UTC)
+    rows = [
+        ("00000000-0000-4000-8000-000000000002", "b", ts),
+        ("00000000-0000-4000-8000-000000000001", "a", ts),
+        ("00000000-0000-4000-8000-000000000003", "early", datetime(2025, 1, 1, tzinfo=UTC)),
+    ]
+    for task_id, title, created in rows:
+        run_sql(
+            database_url,
+            "INSERT INTO tasks (id, title, created_at) VALUES "  # noqa: S608
+            f"('{task_id}', '{title}', '{created.isoformat()}')",
+        )
+    listed = await TaskStore(Database(database_url)).list()
+    assert [t.title for t in listed] == ["early", "a", "b"]
 
 
-def test_ids_are_unique() -> None:
-    store = TaskStore()
-    ids = {store.add(TaskCreate(title="same")).id for _ in range(50)}
-    assert len(ids) == 50
+async def test_ids_are_unique(database_url: str) -> None:
+    store = TaskStore(Database(database_url))
+    ids = {(await store.add(TaskCreate(title="same"))).id for _ in range(10)}
+    assert len(ids) == 10
 
 
-def test_list_returns_a_copy() -> None:
-    store = TaskStore()
-    store.add(TaskCreate(title="a"))
-    snapshot = store.list()
-    snapshot.clear()
-    assert len(store.list()) == 1
+async def test_closed_port_maps_to_database_unavailable_quickly() -> None:
+    db = Database(f"postgresql://u:p@127.0.0.1:{_closed_port()}/db")
+    started = time.monotonic()
+    with pytest.raises(DatabaseUnavailable):
+        await TaskStore(db).list()
+    assert time.monotonic() - started < 2
 
 
-def test_get_task_store_returns_module_instance() -> None:
-    assert get_task_store() is get_task_store()
+async def test_ping_false_when_unreachable_true_when_reachable(database_url: str) -> None:
+    assert await Database(f"postgresql://u:p@127.0.0.1:{_closed_port()}/db").ping() is False
+    assert await Database(database_url).ping() is True
+
+
+async def test_ensure_schema_twice_and_concurrently(database_url: str) -> None:
+    db = Database(database_url)
+    await db.ensure_schema()
+    await db.ensure_schema()
+    await asyncio.gather(*(Database(database_url).ensure_schema() for _ in range(5)))
