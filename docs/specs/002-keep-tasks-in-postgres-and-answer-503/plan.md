@@ -10,12 +10,14 @@ tasks:
     covers: [AC-002.1, AC-002.4, AC-002.5, AC-002.6]
     parallel_safe: true
     depends_on: []
+    done: true
   - id: t2
     title: Tag 422 entries with contract rule ids
     files: [src/taskboard33_api/tasks/models.py, src/taskboard33_api/tasks/errors.py]
     covers: [AC-002.7]
     parallel_safe: true
     depends_on: []
+    done: true
   - id: t3
     title: Store tasks in Postgres and wire lifespan, /ready and error handlers
     files: [src/taskboard33_api/tasks/store.py, src/taskboard33_api/tasks/router.py, src/taskboard33_api/tasks/__init__.py, src/taskboard33_api/main.py, tests/test_task_store.py]
