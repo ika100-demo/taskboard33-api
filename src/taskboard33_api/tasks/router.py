@@ -15,14 +15,14 @@ StoreDep = Annotated[TaskStore, Depends(get_task_store)]
 
 
 @router.post("/tasks", status_code=201, response_model=Task)
-def create_task(body: TaskCreate, store: StoreDep) -> Task:
-    """Create a task in the in-memory store."""
-    task = store.add(body)
+async def create_task(body: TaskCreate, store: StoreDep) -> Task:
+    """Create a task in the database."""
+    task = await store.add(body)
     logger.info("task_created", task_id=task.id)
     return task
 
 
 @router.get("/tasks", response_model=list[Task])
-def list_tasks(store: StoreDep) -> list[Task]:
+async def list_tasks(store: StoreDep) -> list[Task]:
     """List all tasks in creation order."""
-    return store.list()
+    return await store.list()
